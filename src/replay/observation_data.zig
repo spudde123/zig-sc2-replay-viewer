@@ -1,6 +1,6 @@
 //! Converts borrowed protocol observations into renderer-independent owned data.
 const std = @import("std");
-const p = @import("zig-sc2").sc2p;
+const p = @import("zig-sc2").proto;
 const data = @import("replay_data.zig");
 
 pub const Terrain = struct {

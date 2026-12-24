@@ -235,7 +235,7 @@ pub const Worker = struct {
         }
     }
 
-    fn publish(self: *Worker, obs: *const sc2.sc2p.ResponseObservation, status: sc2.sc2p.Status, camera: Camera) !void {
+    fn publish(self: *Worker, obs: *const sc2.proto.ResponseObservation, status: sc2.proto.Status, camera: Camera) !void {
         var frame = try images.Frame.fromObservationWithContext(self.allocator, obs, status, .{
             .camera = .{ .x = camera.x, .y = camera.y, .distance = camera.distance },
             .terrain = if (self.terrain) |*terrain| terrain else null,
@@ -256,7 +256,7 @@ pub const Worker = struct {
     }
 };
 
-fn appendChat(queue: *data.ChatQueue, obs: *const sc2.sc2p.ResponseObservation) void {
+fn appendChat(queue: *data.ChatQueue, obs: *const sc2.proto.ResponseObservation) void {
     const loop = if (obs.observation) |*o| o.game_loop orelse 0 else 0;
     for (obs.chat orelse &.{}) |message| {
         queue.push(&data.ChatMessage.init(message.player_id orelse 0, loop, message.message orelse ""));
@@ -266,10 +266,10 @@ fn appendChat(queue: *data.ChatQueue, obs: *const sc2.sc2p.ResponseObservation) 
 test "observation chat is copied before reset, including initial and empty messages" {
     var queue: data.ChatQueue = .{};
     var text_bytes = [_]u8{ 'g', 'l', 'h', 'f' };
-    var initial = [_]sc2.sc2p.ChatReceived{.{ .player_id = 1, .message = &text_bytes }};
+    var initial = [_]sc2.proto.ChatReceived{.{ .player_id = 1, .message = &text_bytes }};
     appendChat(&queue, &.{ .observation = .{ .game_loop = 0 }, .chat = &initial });
     @memset(&text_bytes, 'x');
-    var later = [_]sc2.sc2p.ChatReceived{ .{ .player_id = 2, .message = "hi" }, .{} };
+    var later = [_]sc2.proto.ChatReceived{ .{ .player_id = 2, .message = "hi" }, .{} };
     appendChat(&queue, &.{ .observation = .{ .game_loop = 32 }, .chat = &later });
     try std.testing.expectEqual(@as(usize, 3), queue.count);
     try std.testing.expectEqualStrings("glhf", queue.at(0).text());
@@ -278,7 +278,7 @@ test "observation chat is copied before reset, including initial and empty messa
     try std.testing.expectEqualStrings("", queue.at(2).text());
 }
 
-pub fn initialCamera(obs: *const sc2.sc2p.ResponseObservation, width: f32, height: f32) Camera {
+pub fn initialCamera(obs: *const sc2.proto.ResponseObservation, width: f32, height: f32) Camera {
     if (obs.observation) |*observation| {
         if (observation.raw) |*raw| {
             for (raw.units) |*unit| {
@@ -312,10 +312,10 @@ test "replacing frames retains chat and owns frame-aligned scene and losses" {
     var heights: [4]u8 = @splat(223);
     worker.terrain = .{ .width = 2, .height = 2, .bytes = &heights };
     const submitted: Camera = .{ .x = 0.5, .y = 0.5, .distance = 40 };
-    var units = [_]sc2.sc2p.Unit{.{ .tag = 1, .position = .{ .x = 0.4, .y = 0.4 }, .z = 12 }};
+    var units = [_]sc2.proto.Unit{.{ .tag = 1, .position = .{ .x = 0.4, .y = 0.4 }, .z = 12 }};
     var pixels = [_]u8{ 10, 20, 30 };
-    var messages = [_]sc2.sc2p.ChatReceived{.{ .player_id = 1, .message = "first" }};
-    var obs: sc2.sc2p.ResponseObservation = .{
+    var messages = [_]sc2.proto.ChatReceived{.{ .player_id = 1, .message = "first" }};
+    var obs: sc2.proto.ResponseObservation = .{
         .observation = .{ .game_loop = 1, .raw = .{ .units = &units }, .render = .{ .map = .{ .bits_per_pixel = 24, .size = .{ .x = 1, .y = 1 }, .image = &pixels } } },
         .chat = &messages,
     };
@@ -446,7 +446,7 @@ test "returning to submitted camera cancels a coalesced move and zoom limits ski
 }
 
 test "observer initial camera chooses a participant, not self-classified resources" {
-    var units = [_]sc2.sc2p.Unit{
+    var units = [_]sc2.proto.Unit{
         .{ .owner = 16, .alliance = .self, .position = .{ .x = 90, .y = 100 } },
         .{ .owner = 1, .alliance = .neutral, .position = .{ .x = 20, .y = 30 } },
         .{ .owner = 2, .alliance = .neutral, .position = .{ .x = 120, .y = 140 } },
@@ -457,7 +457,7 @@ test "observer initial camera chooses a participant, not self-classified resourc
 }
 
 test "initial camera prefers observed player's units" {
-    var units = [_]sc2.sc2p.Unit{
+    var units = [_]sc2.proto.Unit{
         .{ .owner = 1, .alliance = .enemy, .position = .{ .x = 20, .y = 30 } },
         .{ .owner = 2, .alliance = .self, .position = .{ .x = 120, .y = 140 } },
     };

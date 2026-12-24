@@ -1,5 +1,5 @@
 const std = @import("std");
-const protocol = @import("zig-sc2").sc2p;
+const protocol = @import("zig-sc2").proto;
 const observation_data = @import("observation_data.zig");
 
 pub const Image = struct {

@@ -1,8 +1,8 @@
 //! Native Linux replay lifecycle without the bot runner's blocking loop.
 const std = @import("std");
 const sc2 = @import("zig-sc2");
-const protocol = sc2.sc2p;
-const Client = sc2.ws.WebSocketClient;
+const protocol = sc2.proto;
+const Client = sc2.client.WebSocketClient;
 
 /// PID of the live SC2 child, so a crash handler can still terminate it when
 /// the normal deferred close() will never run. 0 = none, `spawning` = fork in flight.

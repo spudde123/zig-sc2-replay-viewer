@@ -11,7 +11,7 @@ pub const Mapping = struct {
     width: f32 = 256,
     height: f32 = 256,
 
-    pub fn fromPlayable(area: ?sc2.sc2p.RectangleI, map_width: f32, map_height: f32) Mapping {
+    pub fn fromPlayable(area: ?sc2.proto.RectangleI, map_width: f32, map_height: f32) Mapping {
         const fallback: Mapping = .{ .width = map_width, .height = map_height };
         const bounds = area orelse return fallback;
         const lo = bounds.p0 orelse return fallback;

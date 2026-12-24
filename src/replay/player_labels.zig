@@ -18,14 +18,14 @@ pub const Labels = struct {
 
 /// Capture once, so names remain anchored at the starting bases throughout playback.
 /// No marker is invented for players whose starting units are unavailable.
-pub fn capture(players: []const ReplaySession.Player, obs: *const sc2.sc2p.ResponseObservation, mapping: Mapping) Labels {
+pub fn capture(players: []const ReplaySession.Player, obs: *const sc2.proto.ResponseObservation, mapping: Mapping) Labels {
     var result: Labels = .{};
     if (mapping.width <= 0 or mapping.height <= 0) return result;
     const observation = if (obs.observation) |*o| o else return result;
     const raw = if (observation.raw) |*r| r else return result;
     for (players) |*player| {
         if (result.count == result.items.len) break;
-        var position: ?@FieldType(sc2.sc2p.Unit, "position") = null;
+        var position: ?@FieldType(sc2.proto.Unit, "position") = null;
         for (raw.units) |*unit| {
             if (unit.owner <= 0 or @as(u32, @intCast(unit.owner)) != player.id) continue;
             if (position == null) position = unit.position;
@@ -82,7 +82,7 @@ test "labels use ownership, prefer bases, omit unseen players and own names" {
     var players = [_]ReplaySession.Player{ .{ .id = 1 }, .{ .id = 2 }, .{ .id = 3 } };
     @memcpy(players[0].name[0..4], "Maru");
     @memcpy(players[1].name[0..4], "Clem");
-    var units = [_]sc2.sc2p.Unit{
+    var units = [_]sc2.proto.Unit{
         .{ .owner = 16, .position = .{ .x = 50, .y = 50 } },
         .{ .owner = 1, .position = .{ .x = 30, .y = 30 } },
         .{ .owner = 1, .unit_type = .CommandCenter, .position = .{ .x = 20, .y = 40 } },

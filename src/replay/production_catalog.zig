@@ -1,6 +1,6 @@
 //! Startup-only game-data lookup; products copied into each owned order snapshot.
 const std = @import("std");
-const p = @import("zig-sc2").sc2p;
+const p = @import("zig-sc2").proto;
 const data = @import("replay_data.zig");
 const Entry = struct { ability: u32, product: data.Product };
 
