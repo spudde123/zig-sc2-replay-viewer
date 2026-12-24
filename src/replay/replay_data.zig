@@ -75,11 +75,11 @@ pub const Scene = struct {
     camera: ?CameraPose = null,
     // Retained for diagnostics, not assumed to be the observer RGB camera.
     reported_camera: ?Vec3 = null,
-    units: []Unit = &.{},
-    orders: []Order = &.{},
-    passengers: []Passenger = &.{},
+    units: []const Unit = &.{},
+    orders: []const Order = &.{},
+    passengers: []const Passenger = &.{},
 
-    pub fn deinit(self: Scene, allocator: std.mem.Allocator) void {
+    pub fn deinit(self: *const Scene, allocator: std.mem.Allocator) void {
         allocator.free(self.units);
         allocator.free(self.orders);
         allocator.free(self.passengers);
@@ -101,7 +101,7 @@ pub const Scene = struct {
         return self.orders[unit.order_start .. unit.order_start + unit.order_count];
     }
 
-    pub fn targetPosition(self: *const Scene, order: Order) ?Vec3 {
+    pub fn targetPosition(self: *const Scene, order: *const Order) ?Vec3 {
         return switch (order.target) {
             .none => null,
             .position => |p| if (p.z) |z| .{ .x = p.x, .y = p.y, .z = z } else null,
@@ -133,8 +133,8 @@ pub const PlayerStats = struct {
 
     pub fn forPlayer(self: *const PlayerStats, id: u32) ?PlayerEconomy {
         if (id == 0) return null;
-        for (self.player_ids, self.items) |player_id, values| {
-            if (player_id == id) return values;
+        for (self.player_ids, &self.items) |player_id, *values| {
+            if (player_id == id) return values.*;
         }
         return null;
     }
@@ -159,7 +159,7 @@ pub const Players = struct {
     }
 
     pub fn slotForId(self: *const Players, id: u32) ?usize {
-        for (self.items[0..self.count], 0..) |player, slot| if (player.id == id) return slot;
+        for (self.items[0..self.count], 0..) |*player, slot| if (player.id == id) return slot;
         return null;
     }
 
@@ -207,13 +207,13 @@ pub const ChatQueue = struct {
     count: usize = 0,
     omitted: u64 = 0,
 
-    pub fn push(self: *ChatQueue, message: ChatMessage) void {
+    pub fn push(self: *ChatQueue, message: *const ChatMessage) void {
         if (self.count == capacity) {
             self.head = (self.head + 1) % capacity;
             self.count -= 1;
             self.omitted += 1;
         }
-        self.items[(self.head + self.count) % capacity] = message;
+        self.items[(self.head + self.count) % capacity] = message.*;
         self.count += 1;
     }
 
@@ -234,7 +234,11 @@ pub const ChatQueue = struct {
         std.debug.assert(self != destination);
         destination.omitted += self.omitted;
         self.omitted = 0;
-        while (self.pop()) |message| destination.push(message);
+        while (self.count > 0) {
+            destination.push(&self.items[self.head]);
+            self.head = (self.head + 1) % capacity;
+            self.count -= 1;
+        }
     }
 };
 
@@ -263,7 +267,7 @@ test "chat and player names own their bytes and long messages are bounded" {
 test "chat FIFO survives draining independently of replaced frames and reports overflow" {
     var pending: ChatQueue = .{};
     var history: ChatQueue = .{};
-    for (0..ChatQueue.capacity + 2) |i| pending.push(ChatMessage.init(1, @intCast(i), "hello"));
+    for (0..ChatQueue.capacity + 2) |i| pending.push(&ChatMessage.init(1, @intCast(i), "hello"));
     try std.testing.expectEqual(@as(u64, 2), pending.omitted);
     pending.drainInto(&history);
     try std.testing.expectEqual(@as(usize, 0), pending.count);
@@ -273,7 +277,7 @@ test "chat FIFO survives draining independently of replaced frames and reports o
     try std.testing.expectEqual(@as(u32, 129), history.at(history.count - 1).game_loop);
     pending.drainInto(&history);
     try std.testing.expectEqual(@as(u64, 2), history.omitted);
-    history.push(ChatMessage.init(2, 130, "next"));
+    history.push(&ChatMessage.init(2, 130, "next"));
     try std.testing.expectEqual(@as(u64, 3), history.omitted);
     try std.testing.expectEqual(@as(u32, 3), history.pop().?.game_loop);
 }

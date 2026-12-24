@@ -60,7 +60,7 @@ pub const ReplaySession = struct {
     /// Metadata is owned until close(). All protocol responses use response_allocator,
     /// which the caller may reset after consuming an observation.
     /// All blocking operations are std.Io cancelation points.
-    pub fn open(allocator: std.mem.Allocator, io: std.Io, config: Config, response_allocator: std.mem.Allocator) !ReplaySession {
+    pub fn open(allocator: std.mem.Allocator, io: std.Io, config: *const Config, response_allocator: std.mem.Allocator) !ReplaySession {
         if (@import("builtin").os.tag != .linux) return error.LinuxOnly;
         if (config.port == 0 or config.width <= 0 or config.height <= 0 or config.minimap_size <= 0) return error.InvalidConfiguration;
         // Refuse to accidentally attach to someone else's SC2 on an occupied port.
@@ -96,7 +96,7 @@ pub const ReplaySession = struct {
         errdefer allocator.free(map_name);
         var players: [16]Player = @splat(.{});
         var player_count: usize = 0;
-        for (info.player_info orelse &.{}) |extra| {
+        for (info.player_info orelse &.{}) |*extra| {
             const player = extra.player_info orelse continue;
             const id = player.player_id orelse continue;
             if (id == 0 or player.player_type == .observer) continue;
@@ -123,7 +123,7 @@ pub const ReplaySession = struct {
             },
         });
         const game = try client.getGameInfo();
-        const size = if (game.start_raw) |raw| raw.map_size else null;
+        const size = if (game.start_raw) |*raw| raw.map_size else null;
         std.log.info("Map dimensions: {d}x{d}", .{ if (size) |s| s.x orelse 256 else 256, if (size) |s| s.y orelse 256 else 256 });
         return .{
             .io = io,
@@ -162,7 +162,7 @@ pub const ReplaySession = struct {
 fn selectPlayer(players: []const protocol.PlayerInfoExtra, requested: ?u32) !u32 {
     // Observer 0 is a special SC2 perspective, not a participant listed in metadata.
     if (requested == 0) return 0;
-    for (players) |extra| {
+    for (players) |*extra| {
         const player = extra.player_info orelse continue;
         const id = player.player_id orelse continue;
         if (player.player_type == .observer) continue;
@@ -202,7 +202,7 @@ fn latestBuild(allocator: std.mem.Allocator, io: std.Io, installation: []const u
     return latest;
 }
 
-fn launch(allocator: std.mem.Allocator, io: std.Io, config: ReplaySession.Config, build: u32) !std.process.Child {
+fn launch(allocator: std.mem.Allocator, io: std.Io, config: *const ReplaySession.Config, build: u32) !std.process.Child {
     const binary = try std.fmt.allocPrint(allocator, "{s}/Versions/Base{d}/SC2_x64", .{ config.installation, build });
     defer allocator.free(binary);
     std.Io.Dir.accessAbsolute(io, binary, .{}) catch |err| {
@@ -229,11 +229,11 @@ fn launch(allocator: std.mem.Allocator, io: std.Io, config: ReplaySession.Config
 
 fn validatePlayerCount(players: []const protocol.PlayerInfoExtra, expected: usize) !void {
     var count: usize = 0;
-    for (players, 0..) |extra, i| {
+    for (players, 0..) |*extra, i| {
         const player = extra.player_info orelse continue;
         const id = player.player_id orelse continue;
         if (id == 0 or player.player_type == .observer) continue;
-        for (players[0..i]) |prior| {
+        for (players[0..i]) |*prior| {
             const other = prior.player_info orelse continue;
             if (other.player_type != .observer and other.player_id == id) return error.DuplicatePlayerId;
         }

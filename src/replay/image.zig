@@ -82,19 +82,19 @@ pub const Frame = struct {
     player_stats: @import("replay_data.zig").PlayerStats = .{},
     losses: @import("losses.zig").Snapshot = .{},
 
-    pub fn fromObservation(allocator: std.mem.Allocator, response: protocol.ResponseObservation, status: protocol.Status) !Frame {
+    pub fn fromObservation(allocator: std.mem.Allocator, response: *const protocol.ResponseObservation, status: protocol.Status) !Frame {
         return fromObservationWithContext(allocator, response, status, .{});
     }
 
-    pub fn fromObservationWithContext(allocator: std.mem.Allocator, response: protocol.ResponseObservation, status: protocol.Status, context: observation_data.Context) !Frame {
-        const obs = response.observation orelse return error.MissingObservation;
-        const render = obs.render orelse return error.MissingRenderedImage;
+    pub fn fromObservationWithContext(allocator: std.mem.Allocator, response: *const protocol.ResponseObservation, status: protocol.Status, context: observation_data.Context) !Frame {
+        const obs = if (response.observation) |*o| o else return error.MissingObservation;
+        const render = if (obs.render) |*r| r else return error.MissingRenderedImage;
         const map = try Image.fromProto(allocator, render.map orelse return error.MissingRenderedImage);
         errdefer map.deinit(allocator);
         const minimap = if (render.minimap) |m| try Image.fromProto(allocator, m) else null;
         errdefer if (minimap) |m| m.deinit(allocator);
         if (minimap) |m| m.darkenWhitePadding();
-        const scene = try observation_data.capture(allocator, obs.raw, context);
+        const scene = try observation_data.capture(allocator, if (obs.raw) |*r| r else null, context);
         return .{
             .map = map,
             .minimap = minimap,
@@ -104,7 +104,7 @@ pub const Frame = struct {
         };
     }
 
-    pub fn deinit(self: Frame, allocator: std.mem.Allocator) void {
+    pub fn deinit(self: *const Frame, allocator: std.mem.Allocator) void {
         self.map.deinit(allocator);
         if (self.minimap) |m| m.deinit(allocator);
         self.scene.deinit(allocator);
@@ -120,7 +120,7 @@ test "snapshot construction cleans up every partial allocation on failure" {
             var orders = [_]protocol.UnitOrder{.{ .target = .{ .tag = 2 } }};
             var passengers = [_]protocol.Passenger{.{ .tag = 2, .unit_type = @fromBackingInt(48) }};
             var units = [_]protocol.Unit{.{ .tag = 1, .orders = &orders, .passengers = &passengers }};
-            const frame = try Frame.fromObservation(allocator, .{ .observation = .{
+            const frame = try Frame.fromObservation(allocator, &.{ .observation = .{
                 .render = .{ .map = image, .minimap = image },
                 .raw = .{ .units = &units },
             } }, .in_replay);
@@ -139,7 +139,7 @@ test "RGB conversion owns its bytes and preserves orientation" {
 
 test "RGBA input and ended observations" {
     var source = [_]u8{ 1, 2, 3, 0 };
-    const frame = try Frame.fromObservation(std.testing.allocator, .{ .observation = .{
+    const frame = try Frame.fromObservation(std.testing.allocator, &.{ .observation = .{
         .game_loop = 200,
         .render = .{ .map = .{ .size = .{ .x = 1, .y = 1 }, .bits_per_pixel = 32, .image = &source } },
     } }, .ended);
@@ -147,7 +147,7 @@ test "RGBA input and ended observations" {
     try std.testing.expect(frame.ended);
     try std.testing.expectEqual(@as(u32, 200), frame.game_loop);
     try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3, 255 }, frame.map.pixels);
-    try std.testing.expectError(error.MissingRenderedImage, Frame.fromObservation(std.testing.allocator, .{ .observation = .{} }, .in_replay));
+    try std.testing.expectError(error.MissingRenderedImage, Frame.fromObservation(std.testing.allocator, &.{ .observation = .{} }, .in_replay));
 }
 
 test "only minimap edge bands darken; main image and white markers stay intact" {
@@ -157,7 +157,7 @@ test "only minimap edge bands darken; main image and white markers stay intact" 
     }
     @memcpy(source[(2 * 7 + 3) * 4 ..][0..4], &[_]u8{ 255, 255, 255, 255 });
     const proto: protocol.ImageData = .{ .size = .{ .x = 7, .y = 5 }, .bits_per_pixel = 32, .image = &source };
-    const frame = try Frame.fromObservation(std.testing.allocator, .{ .observation = .{
+    const frame = try Frame.fromObservation(std.testing.allocator, &.{ .observation = .{
         .render = .{ .map = proto, .minimap = proto },
     } }, .in_replay);
     defer frame.deinit(std.testing.allocator);

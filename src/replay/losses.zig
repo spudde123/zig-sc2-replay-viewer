@@ -7,7 +7,7 @@ pub const Death = struct { game_loop: u32, owner: u32, name: Name };
 pub const Group = struct { owner: u32, name: Name, recent: usize = 0 };
 pub const Snapshot = struct {
     available: bool = false,
-    groups: []Group = &.{},
+    groups: []const Group = &.{},
 
     pub fn deinit(self: Snapshot, allocator: std.mem.Allocator) void {
         allocator.free(self.groups);
@@ -19,12 +19,12 @@ pub const Snapshot = struct {
 pub fn snapshot(allocator: std.mem.Allocator, deaths: []const Death, loop: u32) !Snapshot {
     var groups: std.ArrayList(Group) = .empty;
     defer groups.deinit(allocator);
-    for (deaths) |death| {
+    for (deaths) |*death| {
         if (death.game_loop > loop) break;
         if (loop - death.game_loop >= window_loops) continue;
         var index: usize = 0;
         while (index < groups.items.len) : (index += 1) {
-            const group = groups.items[index];
+            const group = &groups.items[index];
             if (group.owner == death.owner and std.mem.eql(u8, &group.name, &death.name)) break;
         }
         if (index == groups.items.len) try groups.append(allocator, .{ .owner = death.owner, .name = death.name });

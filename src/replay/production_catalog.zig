@@ -33,33 +33,35 @@ fn excluded(name: []const u8) bool {
 }
 
 pub const Catalog = struct {
-    storage: []Entry = &.{},
+    storage: []const Entry = &.{},
     count: usize = 0,
-    types: []data.Product = &.{},
+    types: []const data.Product = &.{},
     type_count: usize = 0,
 
     pub fn init(allocator: std.mem.Allocator, response: p.ResponseData) !Catalog {
         const units = response.units orelse &.{};
         const upgrades = response.upgrades orelse &.{};
-        var self: Catalog = .{ .storage = try allocator.alloc(Entry, units.len + upgrades.len) };
-        errdefer allocator.free(self.storage);
-        self.types = try allocator.alloc(data.Product, units.len);
-        for (units) |unit| {
+        const storage = try allocator.alloc(Entry, units.len + upgrades.len);
+        errdefer allocator.free(storage);
+        const types = try allocator.alloc(data.Product, units.len);
+        var count: usize = 0;
+        var type_count: usize = 0;
+        for (units) |*unit| {
             const id = unit.unit_id orelse continue;
             var info: data.Product = .{ .key = id, .kind = .unit };
             for (unit.attributes orelse &.{}) |attribute| if (attribute == .structure) {
                 info.is_structure = true;
             };
             setName(&info, unit.name orelse std.enums.tagName(@FieldType(p.Unit, "unit_type"), @fromBackingInt(id)) orelse "Unknown unit");
-            self.types[self.type_count] = info;
-            self.type_count += 1;
+            types[type_count] = info;
+            type_count += 1;
         }
-        std.mem.sort(data.Product, self.types[0..self.type_count], {}, struct {
+        std.mem.sort(data.Product, types[0..type_count], {}, struct {
             fn less(_: void, a: data.Product, b: data.Product) bool {
                 return a.key < b.key;
             }
         }.less);
-        for (units) |unit| {
+        for (units) |*unit| {
             const id = unit.unit_id orelse continue;
             const ability = unit.ability_id orelse continue;
             if (ability == 0) continue;
@@ -73,25 +75,25 @@ pub const Catalog = struct {
             if (structure and !morph) continue;
             var product: data.Product = .{ .key = id, .kind = .unit, .replaces_construction = morph, .is_structure = structure };
             setName(&product, unit.name orelse std.enums.tagName(@FieldType(p.Unit, "unit_type"), @fromBackingInt(id)) orelse "Unknown unit");
-            self.storage[self.count] = .{ .ability = ability, .product = product };
-            self.count += 1;
+            storage[count] = .{ .ability = ability, .product = product };
+            count += 1;
         }
-        for (upgrades) |upgrade| {
+        for (upgrades) |*upgrade| {
             const id = upgrade.upgrade_id orelse continue;
             const ability = upgrade.ability_id orelse continue;
             if (ability == 0) continue;
             var product: data.Product = .{ .key = id, .kind = .research };
             setName(&product, upgrade.name orelse "Unknown upgrade");
-            self.storage[self.count] = .{ .ability = ability, .product = product };
-            self.count += 1;
+            storage[count] = .{ .ability = ability, .product = product };
+            count += 1;
         }
-        std.mem.sort(Entry, self.storage[0..self.count], {}, struct {
+        std.mem.sort(Entry, storage[0..count], {}, struct {
             fn less(_: void, a: Entry, b: Entry) bool {
                 if (a.ability != b.ability) return a.ability < b.ability;
                 return a.product.key < b.product.key;
             }
         }.less);
-        return self;
+        return .{ .storage = storage, .count = count, .types = types, .type_count = type_count };
     }
 
     pub fn deinit(self: Catalog, allocator: std.mem.Allocator) void {
@@ -99,14 +101,14 @@ pub const Catalog = struct {
         allocator.free(self.types);
     }
 
-    pub fn unitType(self: *const Catalog, id: u32) ?data.Product {
+    pub fn unitType(self: *const Catalog, id: u32) ?*const data.Product {
         var lo: usize = 0;
         var hi = self.type_count;
         while (lo < hi) {
             const mid = lo + (hi - lo) / 2;
             if (self.types[mid].key < id) lo = mid + 1 else hi = mid;
         }
-        if (lo < self.type_count and self.types[lo].key == id) return self.types[lo];
+        if (lo < self.type_count and self.types[lo].key == id) return &self.types[lo];
         return null;
     }
 

@@ -104,9 +104,9 @@ test "chat labels include game time, names, unknown senders and empty messages" 
     var history: data.ChatQueue = .{};
     var players: data.Players = .{};
     players.add(1, "GPT");
-    history.push(data.ChatMessage.init(1, 224, "glhf"));
-    history.push(data.ChatMessage.init(2, 448, "hi"));
-    history.push(data.ChatMessage.init(0, 0, ""));
+    history.push(&data.ChatMessage.init(1, 224, "glhf"));
+    history.push(&data.ChatMessage.init(2, 448, "hi"));
+    history.push(&data.ChatMessage.init(0, 0, ""));
     const layout = build(&history, &players, 80, 12);
     try std.testing.expectEqual(@as(usize, 3), layout.count);
     try std.testing.expectEqualStrings("00:10 GPT: glhf", std.mem.sliceTo(&layout.lines[0].bytes, 0));
@@ -122,14 +122,14 @@ test "chat labels include game time, names, unknown senders and empty messages" 
 test "chat wraps safely, replaces control/Unicode text and bounds long messages" {
     var history: data.ChatQueue = .{};
     const players: data.Players = .{};
-    history.push(data.ChatMessage.init(1, 0, "hi\n\x00\x1b ä!"));
+    history.push(&data.ChatMessage.init(1, 0, "hi\n\x00\x1b ä!"));
     const safe = build(&history, &players, 80, 12);
     try std.testing.expectEqualStrings("00:00 Player 1: hi    ?!", std.mem.sliceTo(&safe.lines[0].bytes, 0));
     const long: [600]u8 = @splat('x');
-    history.push(data.ChatMessage.init(1, 0, &long));
+    history.push(&data.ChatMessage.init(1, 0, &long));
     const wrapped = build(&history, &players, 20, 12);
     try std.testing.expect(wrapped.count <= 6);
-    for (wrapped.lines[0..wrapped.count]) |line| {
+    for (wrapped.lines[0..wrapped.count]) |*line| {
         const len = std.mem.sliceTo(&line.bytes, 0).len;
         try std.testing.expect(len <= 20);
         try std.testing.expect(line.time_end <= line.sender_end and line.sender_end <= len);
@@ -147,12 +147,12 @@ test "many oversized messages keep history and layout bounded" {
     var history: data.ChatQueue = .{};
     const players: data.Players = .{};
     const oversized: [4096]u8 = @splat('x');
-    for (0..300) |i| history.push(data.ChatMessage.init(1, @intCast(i), &oversized));
+    for (0..300) |i| history.push(&data.ChatMessage.init(1, @intCast(i), &oversized));
     try std.testing.expectEqual(data.ChatQueue.capacity, history.count);
     try std.testing.expectEqual(@as(u64, 172), history.omitted);
     const layout = build(&history, &players, 38, max_rows);
     try std.testing.expectEqual(max_rows, layout.count);
-    for (layout.lines[0..layout.count]) |line| {
+    for (layout.lines[0..layout.count]) |*line| {
         try std.testing.expect(std.mem.sliceTo(&line.bytes, 0).len <= 38);
     }
     try std.testing.expect(std.mem.endsWith(u8, std.mem.sliceTo(&layout.lines[layout.count - 1].bytes, 0), "..."));
@@ -161,9 +161,9 @@ test "many oversized messages keep history and layout bounded" {
 test "chat layout keeps the newest rows" {
     var history: data.ChatQueue = .{};
     const players: data.Players = .{};
-    history.push(data.ChatMessage.init(1, 0, "first"));
-    history.push(data.ChatMessage.init(1, 0, "second"));
-    history.push(data.ChatMessage.init(1, 0, "third"));
+    history.push(&data.ChatMessage.init(1, 0, "first"));
+    history.push(&data.ChatMessage.init(1, 0, "second"));
+    history.push(&data.ChatMessage.init(1, 0, "third"));
     const layout = build(&history, &players, 80, 2);
     try std.testing.expectEqualStrings("00:00 Player 1: second", std.mem.sliceTo(&layout.lines[0].bytes, 0));
     try std.testing.expectEqualStrings("00:00 Player 1: third", std.mem.sliceTo(&layout.lines[1].bytes, 0));

@@ -60,7 +60,7 @@ pub fn build(scene: *const data.Scene, unit: *const data.Unit, columns: usize) L
     }
     const orders = scene.ordersFor(unit);
     if (orders.len == 0) result.add(limit, "No orders reported", .{});
-    for (orders[0..@min(orders.len, max_orders)], 0..) |order, i| {
+    for (orders[0..@min(orders.len, max_orders)], 0..) |*order, i| {
         if (std.math.isFinite(order.progress) and order.progress > 0) {
             result.add(limit, "{d}. {s} ({d}) {d:.0}%", .{ i + 1, std.mem.sliceTo(&order.name, 0), order.ability_id, std.math.clamp(order.progress, 0, 1) * 100 });
         } else result.add(limit, "{d}. {s} ({d})", .{ i + 1, std.mem.sliceTo(&order.name, 0), order.ability_id });
@@ -139,7 +139,7 @@ test "details hide absent stats and resources, keep empty applicable bars and cl
     unit.energy = 0;
     const empty_energy = build(&scene, &unit, 12);
     try std.testing.expectEqual(@as(f32, 0), empty_energy.bars[3].?.fraction);
-    for (empty_energy.lines[0..empty_energy.count]) |row| try std.testing.expect(std.mem.sliceTo(&row, 0).len <= 12);
+    for (empty_energy.lines[0..empty_energy.count]) |*row| try std.testing.expect(std.mem.sliceTo(row, 0).len <= 12);
     unit.health = std.math.inf(f32);
     unit.energy_max = 0;
     try std.testing.expectEqual(@as(usize, 3), build(&scene, &unit, 64).count);
@@ -155,7 +155,7 @@ test "details hide absent stats and resources, keep empty applicable bars and cl
     unit.armor_upgrade_level = 0;
     const zero = build(&scene, &unit, 64);
     try std.testing.expectEqual(@as(usize, 4), zero.count);
-    for (zero.lines[0..zero.count]) |line| try std.testing.expect(!std.mem.startsWith(u8, std.mem.sliceTo(&line, 0), "Upg:"));
+    for (zero.lines[0..zero.count]) |*line| try std.testing.expect(!std.mem.startsWith(u8, std.mem.sliceTo(line, 0), "Upg:"));
 }
 
 test "order text bounds queue size, missing targets, long text and no orders" {
@@ -164,13 +164,13 @@ test "order text bounds queue size, missing targets, long text and no orders" {
     const scene: data.Scene = .{ .units = &units, .orders = &orders };
     const layout = build(&scene, &units[0], 20);
     try std.testing.expectEqual(@as(usize, 5), layout.count);
-    for (layout.lines[0..layout.count]) |line| try std.testing.expect(std.mem.sliceTo(&line, 0).len <= 20);
+    for (layout.lines[0..layout.count]) |*line| try std.testing.expect(std.mem.sliceTo(line, 0).len <= 20);
     try std.testing.expectEqualStrings("... 19 more orders", std.mem.sliceTo(&layout.lines[4], 0));
     // Later orders are retained in the snapshot but must not appear in the box.
     orders[1].ability_id = 9999;
     const first_only = build(&scene, &units[0], 64);
     try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&first_only.lines[2], 0), "9999") == null);
-    try std.testing.expect(scene.targetPosition(orders[0]) == null);
+    try std.testing.expect(scene.targetPosition(&orders[0]) == null);
     units[0].order_count = 0;
     const idle = build(&scene, &units[0], 64);
     try std.testing.expectEqualStrings("No orders reported", std.mem.sliceTo(&idle.lines[2], 0));

@@ -6,7 +6,7 @@ const data = @import("replay_data.zig");
 pub const Terrain = struct {
     width: usize,
     height: usize,
-    bytes: []u8,
+    bytes: []const u8,
 
     pub fn copy(allocator: std.mem.Allocator, image: p.ImageData) !Terrain {
         const size = image.size orelse return error.MissingTerrainSize;
@@ -47,7 +47,7 @@ fn name(destination: []u8, source: ?[]const u8, id: u32) void {
     } else _ = std.fmt.bufPrint(destination[0 .. destination.len - 1], "ID {d}", .{id}) catch unreachable;
 }
 
-pub fn capture(allocator: std.mem.Allocator, raw: ?p.ObservationRaw, context: Context) !data.Scene {
+pub fn capture(allocator: std.mem.Allocator, raw: ?*const p.ObservationRaw, context: Context) !data.Scene {
     var result: data.Scene = .{};
     if (context.camera) |camera| {
         if (context.terrain) |terrain| {
@@ -57,23 +57,23 @@ pub fn capture(allocator: std.mem.Allocator, raw: ?p.ObservationRaw, context: Co
         }
     }
     const observation = raw orelse return result;
-    if (observation.player) |player| {
+    if (observation.player) |*player| {
         if (player.camera) |camera| result.reported_camera = .{ .x = camera.x, .y = camera.y, .z = camera.z };
     }
     var order_count: usize = 0;
     var passenger_count: usize = 0;
-    for (observation.units) |unit| {
+    for (observation.units) |*unit| {
         order_count = try std.math.add(usize, order_count, unit.orders.len);
         passenger_count = try std.math.add(usize, passenger_count, unit.passengers.len);
     }
-    result.units = try allocator.alloc(data.Unit, observation.units.len);
-    errdefer allocator.free(result.units);
-    result.orders = try allocator.alloc(data.Order, order_count);
-    errdefer allocator.free(result.orders);
-    result.passengers = try allocator.alloc(data.Passenger, passenger_count);
+    const units = try allocator.alloc(data.Unit, observation.units.len);
+    errdefer allocator.free(units);
+    const orders = try allocator.alloc(data.Order, order_count);
+    errdefer allocator.free(orders);
+    const passengers = try allocator.alloc(data.Passenger, passenger_count);
     var passenger_cursor: usize = 0;
     var cursor: usize = 0;
-    for (observation.units, result.units) |unit, *copy| {
+    for (observation.units, units) |*unit, *copy| {
         copy.* = .{
             .tag = unit.tag,
             .type_id = @intCast(@backingInt(unit.unit_type)),
@@ -108,17 +108,17 @@ pub fn capture(allocator: std.mem.Allocator, raw: ?p.ObservationRaw, context: Co
                 copy.name = info.name;
             }
         } else copy.is_structure = unit.is_structure;
-        for (unit.passengers) |passenger| {
+        for (unit.passengers) |*passenger| {
             const type_id: u32 = @intCast(@backingInt(passenger.unit_type));
             var carried: data.Passenger = .{ .tag = passenger.tag, .type_id = type_id, .owner = unit.owner, .visible = copy.visible };
             name(&carried.name, std.enums.tagName(@TypeOf(passenger.unit_type), passenger.unit_type), type_id);
             if (context.production_catalog) |catalog| {
                 if (catalog.unitType(type_id)) |info| carried.name = info.name;
             }
-            result.passengers[passenger_cursor] = carried;
+            passengers[passenger_cursor] = carried;
             passenger_cursor += 1;
         }
-        for (unit.orders) |order| {
+        for (unit.orders) |*order| {
             const id: u32 = @intCast(@backingInt(order.ability_id));
             var target: data.Order.Target = .none;
             switch (order.target) {
@@ -134,22 +134,25 @@ pub fn capture(allocator: std.mem.Allocator, raw: ?p.ObservationRaw, context: Co
                     target = .{ .position = .{ .x = point.x, .y = point.y, .z = z } };
                 },
             }
-            result.orders[cursor] = .{ .ability_id = id, .progress = order.progress, .target = target, .product = if (context.production_catalog) |catalog| catalog.find(id) else null };
-            name(&result.orders[cursor].name, std.enums.tagName(@TypeOf(order.ability_id), order.ability_id), id);
+            orders[cursor] = .{ .ability_id = id, .progress = order.progress, .target = target, .product = if (context.production_catalog) |catalog| catalog.find(id) else null };
+            name(&orders[cursor].name, std.enums.tagName(@TypeOf(order.ability_id), order.ability_id), id);
             cursor += 1;
         }
     }
     // Binary tag lookup remains valid when raw unit ordering changes each step.
-    std.mem.sort(data.Unit, result.units, {}, struct {
+    std.mem.sort(data.Unit, units, {}, struct {
         fn less(_: void, a: data.Unit, b: data.Unit) bool {
             return a.tag < b.tag;
         }
     }.less);
-    std.mem.sort(data.Passenger, result.passengers, {}, struct {
+    std.mem.sort(data.Passenger, passengers, {}, struct {
         fn less(_: void, a: data.Passenger, b: data.Passenger) bool {
             return a.tag < b.tag;
         }
     }.less);
+    result.units = units;
+    result.orders = orders;
+    result.passengers = passengers;
     return result;
 }
 
@@ -164,7 +167,7 @@ test "scene owns flattened orders, names and neutral targets after response reus
     };
     var bytes: [4]u8 = @splat(223);
     const terrain: Terrain = .{ .width = 2, .height = 2, .bytes = &bytes };
-    const scene = try capture(std.testing.allocator, .{ .units = &units }, .{ .camera = .{ .x = 1, .y = 1, .distance = 40 }, .terrain = &terrain });
+    const scene = try capture(std.testing.allocator, &.{ .units = &units }, .{ .camera = .{ .x = 1, .y = 1, .distance = 40 }, .terrain = &terrain });
     defer scene.deinit(std.testing.allocator);
     orders[1].target = .empty;
     units[0].position.x = 99;
@@ -194,7 +197,7 @@ test "production products survive response arena and catalog destruction" {
     };
     var passengers = [_]p.Passenger{.{ .tag = 30, .unit_type = @fromBackingInt(48) }};
     var units = [_]p.Unit{.{ .tag = 20, .owner = 1, .unit_type = @fromBackingInt(24), .build_progress = 0.75, .orders = &orders, .passengers = &passengers }};
-    const scene = capture(std.testing.allocator, .{ .units = &units }, .{ .production_catalog = &catalog }) catch |err| {
+    const scene = capture(std.testing.allocator, &.{ .units = &units }, .{ .production_catalog = &catalog }) catch |err| {
         catalog.deinit(std.testing.allocator);
         return err;
     };
@@ -217,7 +220,7 @@ test "production products survive response arena and catalog destruction" {
 test "unit vitals, resources and harvester counts survive response reuse" {
     const expected: p.Unit = .{ .tag = 20, .build_progress = 0.5, .health = 75, .health_max = 100, .shield = 25, .shield_max = 50, .energy = 0, .energy_max = 200, .mineral_contents = 1500, .vespene_contents = 2250, .assigned_harvesters = 2, .ideal_harvesters = 3, .attack_upgrade_level = 2, .armor_upgrade_level = 1, .shield_upgrade_level = 3 };
     var units = [_]p.Unit{expected};
-    const scene = try capture(std.testing.allocator, .{ .units = &units }, .{});
+    const scene = try capture(std.testing.allocator, &.{ .units = &units }, .{});
     defer scene.deinit(std.testing.allocator);
     units[0] = .{};
     const selected = scene.find(20).?;

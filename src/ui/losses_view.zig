@@ -25,7 +25,7 @@ fn resourceRow(layout: *production.Layout, label: []const u8, value: ?data.Resou
     layout.rows[layout.count - 1].resource_values = value != null;
 }
 
-pub fn build(snapshot: *const losses.Snapshot, stats: *const data.PlayerStats, players: *const data.Players, rows: usize, columns: usize) production.Layout {
+pub fn build(snapshot: losses.Snapshot, stats: *const data.PlayerStats, players: *const data.Players, rows: usize, columns: usize) production.Layout {
     var layout: production.Layout = .{};
     const limit = @min(rows, production.max_rows);
     if (limit == 0) return layout;
@@ -38,10 +38,10 @@ pub fn build(snapshot: *const losses.Snapshot, stats: *const data.PlayerStats, p
         add(&layout, .empty, "Losses: more panel space needed", columns);
         return layout;
     }
-    for (players.items[0..players.count], 0..) |player, slot| {
+    for (players.items[0..players.count], 0..) |*player, slot| {
         const quota = (limit - layout.count) / (players.count - slot);
         var types: usize = 0;
-        for (snapshot.groups) |group| {
+        for (snapshot.groups) |*group| {
             if (group.owner == player.id and group.recent > 0) types += 1;
         }
         var buffer: [128]u8 = undefined;
@@ -62,7 +62,7 @@ pub fn build(snapshot: *const losses.Snapshot, stats: *const data.PlayerStats, p
         const shown = if (types <= available) types else available - 1;
         var displayed: usize = 0;
         var omitted: usize = 0;
-        for (snapshot.groups) |group| {
+        for (snapshot.groups) |*group| {
             if (group.owner != player.id or group.recent == 0) continue;
             if (displayed >= shown) {
                 omitted += group.recent;
@@ -104,7 +104,7 @@ test "loss view shows recorded category values by player and only recent unit co
     var name: losses.Name = @splat(0);
     @memcpy(name[0..6], "Marine");
     var groups = [_]losses.Group{.{ .owner = 7, .name = name, .recent = 4 }};
-    const result = build(&.{ .available = true, .groups = &groups }, &stats, &players, 12, 40);
+    const result = build(.{ .available = true, .groups = &groups }, &stats, &players, 12, 40);
     try std.testing.expectEqual(@as(usize, 12), result.count);
     try std.testing.expect(result.rows[1].resource_values and result.rows[2].resource_values and result.rows[3].resource_values);
     try std.testing.expect(!result.rows[0].resource_values and !result.rows[5].resource_values and !result.rows[7].resource_values);
@@ -121,19 +121,19 @@ test "loss view shows recorded category values by player and only recent unit co
 test "loss view distinguishes unavailable and missing category data from zero" {
     var players: data.Players = .{};
     players.add(3, "Alice");
-    const unavailable = build(&.{}, &.{}, &players, 6, 40);
+    const unavailable = build(.{}, &.{}, &players, 6, 40);
     try std.testing.expectEqualStrings("Replay losses unavailable", std.mem.sliceTo(&unavailable.rows[0].text, 0));
-    try std.testing.expectEqual(@as(usize, 0), build(&.{}, &.{}, &players, 0, 40).count);
+    try std.testing.expectEqual(@as(usize, 0), build(.{}, &.{}, &players, 0, 40).count);
     var stats: data.PlayerStats = .{ .available = true, .player_ids = .{ 3, 0 } };
     stats.items[0] = .{ .game_loop = 0, .minerals = 0, .vespene = 0, .food_used = 0, .food_cap = 0, .worker_supply = 0 };
-    const missing = build(&.{ .available = true }, &stats, &players, 6, 40);
+    const missing = build(.{ .available = true }, &stats, &players, 6, 40);
     try std.testing.expect(!missing.rows[1].resource_values);
     try std.testing.expectEqualStrings("Army: unavailable", std.mem.sliceTo(&missing.rows[1].text, 0));
     const zero: data.ResourceLoss = .{ .minerals = 0, .vespene = 0 };
     stats.items[0].?.resource_losses = .{ .army = zero, .economy = zero, .technology = zero };
-    const empty = build(&.{ .available = true }, &stats, &players, 6, 40);
+    const empty = build(.{ .available = true }, &stats, &players, 6, 40);
     try std.testing.expectEqualStrings("Army: M:0 V:0", std.mem.sliceTo(&empty.rows[1].text, 0));
-    const small = build(&.{ .available = true }, &stats, &players, 5, 40);
+    const small = build(.{ .available = true }, &stats, &players, 5, 40);
     try std.testing.expectEqualStrings("Losses: more panel space needed", std.mem.sliceTo(&small.rows[0].text, 0));
 }
 
@@ -147,7 +147,7 @@ test "recent list overflow shares rows between players and counts omitted deaths
         const name: []const u8 = if (i % 2 == 0) "Marine" else "Marauder";
         @memcpy(group.name[0..name.len], name);
     }
-    const result = build(&.{ .available = true, .groups = &groups }, &.{}, &players, 12, 40);
+    const result = build(.{ .available = true, .groups = &groups }, &.{}, &players, 12, 40);
     try std.testing.expectEqual(@as(usize, 12), result.count);
     try std.testing.expectEqualStrings("3 recent deaths not shown", std.mem.sliceTo(&result.rows[5].text, 0));
     try std.testing.expectEqualStrings("7 recent deaths not shown", std.mem.sliceTo(&result.rows[11].text, 0));

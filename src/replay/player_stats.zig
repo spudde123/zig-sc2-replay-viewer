@@ -11,15 +11,15 @@ const max_tracker = 16 * 1024 * 1024;
 
 pub const Sample = struct { player_id: u8, values: data.PlayerEconomy };
 pub const Timeline = struct {
-    samples: []Sample,
-    deaths: []losses.Death = &.{},
+    samples: []const Sample,
+    deaths: []const losses.Death = &.{},
     pub fn deinit(self: Timeline, allocator: std.mem.Allocator) void {
         allocator.free(self.samples);
         allocator.free(self.deaths);
     }
     pub fn at(self: Timeline, loop: u32, players: *const data.Players) data.PlayerStats {
         var result: data.PlayerStats = .{ .available = true };
-        for (players.items[0..players.count], 0..) |player, slot| result.player_ids[slot] = player.id;
+        for (players.items[0..players.count], 0..) |*player, slot| result.player_ids[slot] = player.id;
         var lo: usize = 0;
         var hi = self.samples.len;
         while (lo < hi) {
@@ -29,7 +29,7 @@ pub const Timeline = struct {
         var remaining = players.count;
         while (lo > 0 and remaining > 0) {
             lo -= 1;
-            const sample = self.samples[lo];
+            const sample = &self.samples[lo];
             const slot = players.slotForId(sample.player_id) orelse continue;
             if (result.items[slot] == null) {
                 result.items[slot] = sample.values;

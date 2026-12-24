@@ -18,15 +18,15 @@ pub const Labels = struct {
 
 /// Capture once, so names remain anchored at the starting bases throughout playback.
 /// No marker is invented for players whose starting units are unavailable.
-pub fn capture(players: []const ReplaySession.Player, obs: sc2.sc2p.ResponseObservation, mapping: Mapping) Labels {
+pub fn capture(players: []const ReplaySession.Player, obs: *const sc2.sc2p.ResponseObservation, mapping: Mapping) Labels {
     var result: Labels = .{};
     if (mapping.width <= 0 or mapping.height <= 0) return result;
-    const observation = obs.observation orelse return result;
-    const raw = observation.raw orelse return result;
-    for (players) |player| {
+    const observation = if (obs.observation) |*o| o else return result;
+    const raw = if (observation.raw) |*r| r else return result;
+    for (players) |*player| {
         if (result.count == result.items.len) break;
         var position: ?@FieldType(sc2.sc2p.Unit, "position") = null;
-        for (raw.units) |unit| {
+        for (raw.units) |*unit| {
             if (unit.owner <= 0 or @as(u32, @intCast(unit.owner)) != player.id) continue;
             if (position == null) position = unit.position;
             if (unit.unit_type == .CommandCenter or unit.unit_type == .Nexus or unit.unit_type == .Hatchery or
@@ -88,11 +88,11 @@ test "labels use ownership, prefer bases, omit unseen players and own names" {
         .{ .owner = 1, .unit_type = .CommandCenter, .position = .{ .x = 20, .y = 40 } },
         .{ .owner = 2, .unit_type = .CommandCenter, .position = .{ .x = 80, .y = 160 } },
     };
-    const labels = capture(&players, .{ .observation = .{ .raw = .{ .units = &units } } }, .{ .width = 100, .height = 200 });
+    const labels = capture(&players, &.{ .observation = .{ .raw = .{ .units = &units } } }, .{ .width = 100, .height = 200 });
     players[0].name[0] = 'X';
     try std.testing.expectEqual(@as(usize, 2), labels.count);
     try std.testing.expectEqualStrings("Maru", std.mem.sliceTo(&labels.items[0].name, 0));
     try std.testing.expectApproxEqAbs(@as(f32, 0.35), labels.items[0].x, 0.001);
     try std.testing.expectApproxEqAbs(@as(f32, 0.8), labels.items[1].y, 0.001);
-    try std.testing.expectEqual(@as(usize, 0), capture(&players, .{}, .{ .width = 100, .height = 200 }).count);
+    try std.testing.expectEqual(@as(usize, 0), capture(&players, &.{}, .{ .width = 100, .height = 200 }).count);
 }

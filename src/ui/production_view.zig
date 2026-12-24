@@ -17,7 +17,7 @@ pub const Summary = struct {
     count: usize = 0,
     omitted_items: usize = 0,
 
-    fn add(self: *Summary, owner: i32, product: data.Product, progress: ?f32) void {
+    fn add(self: *Summary, owner: i32, product: *const data.Product, progress: ?f32) void {
         var index: usize = 0;
         while (index < self.count) : (index += 1) {
             const group = &self.groups[index];
@@ -28,7 +28,7 @@ pub const Summary = struct {
                 self.omitted_items += 1;
                 return;
             }
-            self.groups[index] = .{ .owner = owner, .product = product };
+            self.groups[index] = .{ .owner = owner, .product = product.* };
             self.count += 1;
         }
         const group = &self.groups[index];
@@ -52,14 +52,14 @@ fn active(progress: f32) bool {
 
 pub fn summarize(scene: *const data.Scene) Summary {
     var summary: Summary = .{};
-    for (scene.units) |unit| {
+    for (scene.units) |*unit| {
         if (!unit.visible or unit.owner <= 0 or unit.owner >= 16) continue;
         const incomplete = active(unit.build_progress);
         const name = std.mem.sliceTo(&unit.name, 0);
         const shell = std.mem.indexOf(u8, name, "Egg") != null or std.mem.indexOf(u8, name, "Cocoon") != null;
         var replaced = false;
-        for (scene.ordersFor(&unit), 0..) |order, index| {
-            const product = order.product orelse continue;
+        for (scene.ordersFor(unit), 0..) |*order, index| {
+            const product = if (order.product) |*p| p else continue;
             const ongoing = active(order.progress);
             const same_type = product.key == unit.type_id;
             if (incomplete and product.kind == .unit and (shell or same_type or product.replaces_construction) and
@@ -81,7 +81,7 @@ pub fn summarize(scene: *const data.Scene) Summary {
             }
         }
         if (incomplete and !replaced) {
-            summary.add(unit.owner, .{ .key = unit.type_id, .kind = .unit, .name = unit.name, .is_structure = unit.is_structure }, unit.build_progress);
+            summary.add(unit.owner, &.{ .key = unit.type_id, .kind = .unit, .name = unit.name, .is_structure = unit.is_structure }, unit.build_progress);
         }
     }
     std.mem.sort(Group, summary.groups[0..summary.count], {}, struct {
@@ -262,8 +262,8 @@ pub const Row = struct {
 pub const Layout = struct {
     rows: [max_rows]Row = undefined,
     count: usize = 0,
-    fn add(self: *Layout, row: Row) void {
-        self.rows[self.count] = row;
+    fn add(self: *Layout, row: *const Row) void {
+        self.rows[self.count] = row.*;
         self.count += 1;
     }
 };
@@ -285,16 +285,16 @@ fn addOverflow(layout: *Layout, omitted: usize, columns: usize) void {
     var buffer: [80]u8 = undefined;
     var row: Row = .{ .kind = .overflow };
     label(&row, std.fmt.bufPrint(&buffer, "{d} active items not shown", .{omitted}) catch unreachable, columns);
-    layout.add(row);
+    layout.add(&row);
 }
 
 test "crowded panels share rows between players and prioritize their research" {
     var summary: Summary = .{};
     for ([_]i32{ 1, 2 }) |owner| {
-        summary.add(owner, testProduct(48, .unit, "Marine"), 0.5);
-        summary.add(owner, testProduct(45, .unit, "SCV"), 0.5);
-        summary.add(owner, testProduct(33, .unit, "SiegeTank"), 0.5);
-        summary.add(owner, testProduct(15, .research, "Stimpack"), 0.5);
+        summary.add(owner, &testProduct(48, .unit, "Marine"), 0.5);
+        summary.add(owner, &testProduct(45, .unit, "SCV"), 0.5);
+        summary.add(owner, &testProduct(33, .unit, "SiegeTank"), 0.5);
+        summary.add(owner, &testProduct(15, .research, "Stimpack"), 0.5);
     }
     const players: data.Players = .{};
     const layout = build(&summary, &players, 8, 40, 20);
@@ -314,12 +314,12 @@ pub fn build(summary: *const Summary, players: *const data.Players, rows: usize,
     if (summary.count == 0 and summary.omitted_items == 0) {
         var row: Row = .{ .kind = .empty };
         label(&row, "No active production reported", columns);
-        layout.add(row);
+        layout.add(&row);
         return layout;
     }
     var owners: usize = 0;
     var previous: i32 = -1;
-    for (summary.groups[0..summary.count]) |group| {
+    for (summary.groups[0..summary.count]) |*group| {
         if (group.owner != previous) owners += 1;
         previous = group.owner;
     }
@@ -327,7 +327,7 @@ pub fn build(summary: *const Summary, players: *const data.Players, rows: usize,
     const available = limit - reserve;
     if (available < owners * 2) {
         var omitted = summary.omitted_items;
-        for (summary.groups[0..summary.count]) |group| omitted += group.count;
+        for (summary.groups[0..summary.count]) |*group| omitted += group.count;
         addOverflow(&layout, omitted, columns);
         return layout;
     }
@@ -345,11 +345,11 @@ pub fn build(summary: *const Summary, players: *const data.Players, rows: usize,
         var heading: Row = .{ .kind = .heading };
         const name = players.name(@intCast(owner)) orelse std.fmt.bufPrint(&buffer, "Player {d}", .{owner}) catch unreachable;
         label(&heading, name, columns);
-        layout.add(heading);
+        layout.add(&heading);
         var displayed: usize = 0;
         var omitted: usize = 0;
         for ([_]data.Product.Kind{ .research, .unit }) |kind| {
-            for (summary.groups[index..end]) |group| {
+            for (summary.groups[index..end]) |*group| {
                 if (group.product.kind != kind) continue;
                 if (displayed == shown) {
                     omitted += group.count;
@@ -359,7 +359,7 @@ pub fn build(summary: *const Summary, players: *const data.Players, rows: usize,
                 row.unknown_bars = @min(group.unknown_progress, max_bars - @min(group.count - group.unknown_progress, max_bars));
                 const value = std.fmt.bufPrint(&buffer, "{s}{s}", .{ if (row.research) "R: " else "", std.mem.sliceTo(&group.product.name, 0) }) catch unreachable;
                 label(&row, value, label_columns);
-                layout.add(row);
+                layout.add(&row);
                 displayed += 1;
             }
         }

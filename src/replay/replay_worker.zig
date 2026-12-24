@@ -110,7 +110,7 @@ pub const Worker = struct {
     }
 
     pub fn deinit(self: *Worker) void {
-        if (self.pending) |f| f.deinit(self.allocator);
+        if (self.pending) |*f| f.deinit(self.allocator);
     }
 
     pub fn run(self: *Worker) std.Io.Cancelable!void {
@@ -141,7 +141,7 @@ pub const Worker = struct {
         defer responses.deinit();
         var config = self.config;
         config.required_player_count = data.max_players;
-        var session = try ReplaySession.open(permanent.allocator(), self.io, config, responses.allocator());
+        var session = try ReplaySession.open(permanent.allocator(), self.io, &config, responses.allocator());
         defer session.close();
         self.production_catalog = try @import("production_catalog.zig").Catalog.init(self.allocator, try session.client.getGameData());
         defer {
@@ -149,8 +149,8 @@ pub const Worker = struct {
             self.production_catalog = null;
         }
         const game_info = try session.client.getGameInfo();
-        const mapping = minimap_mapping.Mapping.fromPlayable(if (game_info.start_raw) |raw| raw.playable_area else null, session.map_width, session.map_height);
-        if (game_info.start_raw) |raw| {
+        const mapping = minimap_mapping.Mapping.fromPlayable(if (game_info.start_raw) |*raw| raw.playable_area else null, session.map_width, session.map_height);
+        if (game_info.start_raw) |*raw| {
             if (raw.terrain_height) |height| self.terrain = try observation_data.Terrain.copy(self.allocator, height);
         }
         defer {
@@ -158,7 +158,7 @@ pub const Worker = struct {
             self.terrain = null;
         }
         var players: data.Players = .{};
-        for (session.players[0..session.player_count]) |player| {
+        for (session.players[0..session.player_count]) |*player| {
             players.add(player.id, std.mem.sliceTo(&player.name, 0));
         }
         self.lock();
@@ -168,11 +168,11 @@ pub const Worker = struct {
         // This first observation is used for camera placement, not displayed,
         // but any chat it contains must still survive the response arena reset.
         self.lock();
-        appendChat(&self.pending_chat, obs);
+        appendChat(&self.pending_chat, &obs);
         self.unlock();
-        const labels = player_labels.capture(session.players[0..session.player_count], obs, mapping);
+        const labels = player_labels.capture(session.players[0..session.player_count], &obs, mapping);
         const bounds = Bounds.fromPlayable(mapping);
-        var camera = initialCamera(obs, session.map_width, session.map_height);
+        var camera = initialCamera(&obs, session.map_width, session.map_height);
         camera.distance = self.initial_distance;
         const initial_point = bounds.clamp(camera.x, camera.y);
         camera.x = initial_point.x;
@@ -180,7 +180,7 @@ pub const Worker = struct {
         try session.client.setObserverCamera(camera.x, camera.y, camera.distance);
         _ = responses.reset(.retain_capacity);
         obs = try session.observe();
-        try self.publish(obs, session.client.status, camera);
+        try self.publish(&obs, session.client.status, camera);
         self.lock();
         self.labels = labels;
         self.duration = session.duration_loops;
@@ -229,13 +229,13 @@ pub const Worker = struct {
             if (count > 0) try session.advance(count);
             if (count > 0 or move != null) {
                 obs = try session.observe();
-                try self.publish(obs, session.client.status, camera);
+                try self.publish(&obs, session.client.status, camera);
                 _ = responses.reset(.retain_capacity);
             } else try std.Io.sleep(self.io, .fromMilliseconds(5), .awake);
         }
     }
 
-    fn publish(self: *Worker, obs: sc2.sc2p.ResponseObservation, status: sc2.sc2p.Status, camera: Camera) !void {
+    fn publish(self: *Worker, obs: *const sc2.sc2p.ResponseObservation, status: sc2.sc2p.Status, camera: Camera) !void {
         var frame = try images.Frame.fromObservationWithContext(self.allocator, obs, status, .{
             .camera = .{ .x = camera.x, .y = camera.y, .distance = camera.distance },
             .terrain = if (self.terrain) |*terrain| terrain else null,
@@ -252,14 +252,14 @@ pub const Worker = struct {
         self.pending = frame;
         self.ended = frame.ended;
         self.unlock();
-        if (old) |f| f.deinit(self.allocator);
+        if (old) |*f| f.deinit(self.allocator);
     }
 };
 
-fn appendChat(queue: *data.ChatQueue, obs: sc2.sc2p.ResponseObservation) void {
-    const loop = if (obs.observation) |o| o.game_loop orelse 0 else 0;
+fn appendChat(queue: *data.ChatQueue, obs: *const sc2.sc2p.ResponseObservation) void {
+    const loop = if (obs.observation) |*o| o.game_loop orelse 0 else 0;
     for (obs.chat orelse &.{}) |message| {
-        queue.push(data.ChatMessage.init(message.player_id orelse 0, loop, message.message orelse ""));
+        queue.push(&data.ChatMessage.init(message.player_id orelse 0, loop, message.message orelse ""));
     }
 }
 
@@ -267,10 +267,10 @@ test "observation chat is copied before reset, including initial and empty messa
     var queue: data.ChatQueue = .{};
     var text_bytes = [_]u8{ 'g', 'l', 'h', 'f' };
     var initial = [_]sc2.sc2p.ChatReceived{.{ .player_id = 1, .message = &text_bytes }};
-    appendChat(&queue, .{ .observation = .{ .game_loop = 0 }, .chat = &initial });
+    appendChat(&queue, &.{ .observation = .{ .game_loop = 0 }, .chat = &initial });
     @memset(&text_bytes, 'x');
     var later = [_]sc2.sc2p.ChatReceived{ .{ .player_id = 2, .message = "hi" }, .{} };
-    appendChat(&queue, .{ .observation = .{ .game_loop = 32 }, .chat = &later });
+    appendChat(&queue, &.{ .observation = .{ .game_loop = 32 }, .chat = &later });
     try std.testing.expectEqual(@as(usize, 3), queue.count);
     try std.testing.expectEqualStrings("glhf", queue.at(0).text());
     try std.testing.expectEqual(@as(u32, 32), queue.at(1).game_loop);
@@ -278,16 +278,16 @@ test "observation chat is copied before reset, including initial and empty messa
     try std.testing.expectEqualStrings("", queue.at(2).text());
 }
 
-pub fn initialCamera(obs: sc2.sc2p.ResponseObservation, width: f32, height: f32) Camera {
-    if (obs.observation) |observation| {
-        if (observation.raw) |raw| {
-            for (raw.units) |unit| {
+pub fn initialCamera(obs: *const sc2.sc2p.ResponseObservation, width: f32, height: f32) Camera {
+    if (obs.observation) |*observation| {
+        if (observation.raw) |*raw| {
+            for (raw.units) |*unit| {
                 // In perspective 0, resources can be classified as self while
                 // participant units are neutral. Ownership identifies the players.
                 if (unit.owner > 0 and unit.owner < 16 and unit.alliance == .self)
                     return .{ .x = unit.position.x, .y = unit.position.y };
             }
-            for (raw.units) |unit| {
+            for (raw.units) |*unit| {
                 if (unit.owner > 0 and unit.owner < 16)
                     return .{ .x = unit.position.x, .y = unit.position.y };
             }
@@ -319,12 +319,12 @@ test "replacing frames retains chat and owns frame-aligned scene and losses" {
         .observation = .{ .game_loop = 1, .raw = .{ .units = &units }, .render = .{ .map = .{ .bits_per_pixel = 24, .size = .{ .x = 1, .y = 1 }, .image = &pixels } } },
         .chat = &messages,
     };
-    try worker.publish(obs, .in_replay, submitted);
+    try worker.publish(&obs, .in_replay, submitted);
     messages[0].message = "second";
     obs.observation.?.game_loop = 2;
     units[0].position.x = 0.9;
     worker.camera.distance = 80; // GUI-facing command state can be ahead of RGB.
-    try worker.publish(obs, .in_replay, submitted);
+    try worker.publish(&obs, .in_replay, submitted);
     units[0].position.x = 1.8; // Response arena may immediately be reused.
     const update = worker.takeFrameAndChat(&history);
     try std.testing.expect(update.new_chat);
@@ -345,8 +345,8 @@ test "replacing frames retains chat and owns frame-aligned scene and losses" {
     try std.testing.expect(!empty.new_chat);
     try std.testing.expectEqual(@as(usize, 2), history.count);
     // Detect new messages even when history length cannot grow, and without an image.
-    for (0..data.ChatQueue.capacity) |_| history.push(data.ChatMessage.init(1, 2, "old"));
-    worker.pending_chat.push(data.ChatMessage.init(1, 3, "third"));
+    for (0..data.ChatQueue.capacity) |_| history.push(&data.ChatMessage.init(1, 2, "old"));
+    worker.pending_chat.push(&data.ChatMessage.init(1, 3, "third"));
     const chat_only = worker.takeFrameAndChat(&history);
     try std.testing.expect(chat_only.frame == null);
     try std.testing.expect(chat_only.new_chat);
@@ -451,7 +451,7 @@ test "observer initial camera chooses a participant, not self-classified resourc
         .{ .owner = 1, .alliance = .neutral, .position = .{ .x = 20, .y = 30 } },
         .{ .owner = 2, .alliance = .neutral, .position = .{ .x = 120, .y = 140 } },
     };
-    const camera = initialCamera(.{ .observation = .{ .raw = .{ .units = &units } } }, 160, 208);
+    const camera = initialCamera(&.{ .observation = .{ .raw = .{ .units = &units } } }, 160, 208);
     try std.testing.expectEqual(@as(f32, 20), camera.x);
     try std.testing.expectEqual(@as(f32, 30), camera.y);
 }
@@ -461,7 +461,7 @@ test "initial camera prefers observed player's units" {
         .{ .owner = 1, .alliance = .enemy, .position = .{ .x = 20, .y = 30 } },
         .{ .owner = 2, .alliance = .self, .position = .{ .x = 120, .y = 140 } },
     };
-    const camera = initialCamera(.{ .observation = .{ .raw = .{ .units = &units } } }, 160, 208);
+    const camera = initialCamera(&.{ .observation = .{ .raw = .{ .units = &units } } }, 160, 208);
     try std.testing.expectEqual(@as(f32, 120), camera.x);
     try std.testing.expectEqual(@as(f32, 140), camera.y);
 }

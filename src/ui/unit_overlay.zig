@@ -27,7 +27,7 @@ pub fn draw(scene: *const data.Scene, selected_tag: ?u64, markers: bool, view: V
     defer gl.scissorRectf(0, 0, view.window_width, view.window_height, true);
     if (markers) {
         var count: usize = 0;
-        for (scene.units) |unit| {
+        for (scene.units) |*unit| {
             if (!unit.visible) continue;
             const point = projection.window(unit.position, viewport) orelse continue;
             if (!viewport.contains(point.x, point.y)) continue;
@@ -43,7 +43,7 @@ pub fn draw(scene: *const data.Scene, selected_tag: ?u64, markers: bool, view: V
     if (!viewport.contains(footprint.point.x, footprint.point.y)) return .{};
     ellipse(footprint.point, footprint.rx, footprint.ry, .{ 0.3, 1, 0.4 });
     const list = scene.ordersFor(unit);
-    for (list[0..@min(list.len, orders.max_orders)]) |order| {
+    for (list[0..@min(list.len, orders.max_orders)]) |*order| {
         const world_target = scene.targetPosition(order) orelse continue;
         const target = projection.window(world_target, viewport) orelse continue;
         const color: [3]f32 = .{ 1, 0.85, 0.2 };

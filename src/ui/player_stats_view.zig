@@ -19,7 +19,7 @@ pub const Layout = struct {
     }
 };
 
-pub fn build(players: *const data.Players, stats: data.PlayerStats, rows: usize) Layout {
+pub fn build(players: *const data.Players, stats: *const data.PlayerStats, rows: usize) Layout {
     var layout: Layout = .{};
     const limit = @min(rows, layout.lines.len);
     if (limit == 0) return layout;
@@ -67,7 +67,7 @@ test "stats formatting shows player names, fractional supply, missing data and b
     players.add(7, "Bob");
     var stats: data.PlayerStats = .{ .available = true, .player_ids = .{ 3, 7 } };
     stats.items[0] = .{ .game_loop = 160, .minerals = 123, .vespene = 55, .food_used = 13.5, .food_cap = 200, .worker_supply = 12 };
-    const layout = build(&players, stats, 10);
+    const layout = build(&players, &stats, 10);
     try std.testing.expectEqualStrings("Alice", std.mem.sliceTo(&layout.lines[0], 0));
     try std.testing.expect(layout.headings[0] and layout.headings[3]);
     try std.testing.expect(!layout.headings[1] and !layout.headings[2] and !layout.headings[4]);
@@ -77,12 +77,12 @@ test "stats formatting shows player names, fractional supply, missing data and b
     try std.testing.expectEqualStrings("W:12 S:13.5 / 200", std.mem.sliceTo(&layout.lines[2], 0));
     try std.testing.expectEqualStrings("Waiting for first stat sample", std.mem.sliceTo(&layout.lines[4], 0));
     stats.items[1] = .{ .game_loop = 160, .minerals = 50, .vespene = 0, .food_used = 12, .food_cap = 15, .worker_supply = 12 };
-    const both = build(&players, stats, 6);
+    const both = build(&players, &stats, 6);
     try std.testing.expectEqual(@as(usize, 6), both.count);
     try std.testing.expectEqualStrings("W:12 S:12 / 15", std.mem.sliceTo(&both.lines[5], 0));
-    try std.testing.expectEqualStrings("1 players not shown", std.mem.sliceTo(&build(&players, stats, 5).lines[3], 0));
-    const unavailable = build(&players, .{}, 10);
+    try std.testing.expectEqualStrings("1 players not shown", std.mem.sliceTo(&build(&players, &stats, 5).lines[3], 0));
+    const unavailable = build(&players, &.{}, 10);
     try std.testing.expectEqualStrings("Unavailable", std.mem.sliceTo(&unavailable.lines[1], 0));
-    try std.testing.expectEqual(@as(usize, 0), build(&players, stats, 0).count);
-    try std.testing.expectEqualStrings("2 players not shown", std.mem.sliceTo(&build(&players, stats, 1).lines[0], 0));
+    try std.testing.expectEqual(@as(usize, 0), build(&players, &stats, 0).count);
+    try std.testing.expectEqualStrings("2 players not shown", std.mem.sliceTo(&build(&players, &stats, 1).lines[0], 0));
 }

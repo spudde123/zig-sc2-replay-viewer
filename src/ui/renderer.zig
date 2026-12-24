@@ -62,7 +62,7 @@ const Texture = struct {
 
 pub const Hud = struct {
     duration_loops: u32 = 0,
-    labels: @import("../replay/player_labels.zig").Labels = .{},
+    labels: *const @import("../replay/player_labels.zig").Labels = &.{},
     speed: f64 = 1,
     state: enum { loading, playing, paused, ended } = .loading,
 
@@ -122,7 +122,7 @@ pub const Renderer = struct {
         gfx.shutdown();
     }
 
-    pub fn draw(self: *Renderer, frame: ?Frame, hud: Hud, overlay: Overlay) void {
+    pub fn draw(self: *Renderer, frame: ?*const Frame, hud: Hud, overlay: Overlay) void {
         const width: f32 = @floatFromInt(sokol.app.width());
         const height: f32 = @floatFromInt(sokol.app.height());
         var hud_buffer: [512]u8 = undefined;
@@ -162,9 +162,13 @@ pub const Renderer = struct {
                     const summary = if (frame) |f| production.summarize(&f.scene) else production.Summary{};
                     production_layout = production.build(&summary, overlay.players, rows, production_columns, label_columns);
                 } else if (overlay.production_tab == .losses) {
-                    const snapshot = if (frame) |f| f.losses else @import("../replay/losses.zig").Snapshot{};
-                    const stats = if (frame) |f| f.player_stats else data.PlayerStats{};
-                    production_layout = @import("losses_view.zig").build(&snapshot, &stats, overlay.players, rows, production_columns);
+                    production_layout = @import("losses_view.zig").build(
+                        if (frame) |f| f.losses else .{},
+                        if (frame) |f| &f.player_stats else &.{},
+                        overlay.players,
+                        rows,
+                        production_columns,
+                    );
                 } else {
                     const summary = if (frame) |f| inventory.summarize(&f.scene, overlay.production_tab == .structures) else inventory.Summary{};
                     production_layout = inventory.build(&summary, overlay.players, rows, production_columns);
@@ -190,7 +194,7 @@ pub const Renderer = struct {
         self.stats_rect = playerStatsRect(width, height, self.info_rect, self.minimap_rect, self.chat_rect);
         if (self.stats_rect.width > 0) {
             const stats_rows: usize = @intFromFloat(@floor((self.stats_rect.height - 26) / 14));
-            stats_layout = stats_view.build(overlay.players, if (frame) |f| f.player_stats else .{}, stats_rows);
+            stats_layout = stats_view.build(overlay.players, if (frame) |f| &f.player_stats else &.{}, stats_rows);
             self.stats_rect.height = 26 + @as(f32, @floatFromInt(stats_layout.count)) * 14;
         }
         gl.defaults();
@@ -350,12 +354,12 @@ pub const Renderer = struct {
         }
     }
 
-    fn drawPlayerLabels(self: *Renderer, labels: @import("../replay/player_labels.zig").Labels, width: f32, height: f32) void {
+    fn drawPlayerLabels(self: *Renderer, labels: *const @import("../replay/player_labels.zig").Labels, width: f32, height: f32) void {
         const rect = self.minimap_rect;
         if (rect.width < 8 or rect.height < 8) return;
         text.font(1);
         text.color3b(255, 255, 255);
-        for (labels.items[0..labels.count]) |label| {
+        for (labels.items[0..labels.count]) |*label| {
             const name = std.mem.sliceTo(&label.name, 0);
             const cell: f32 = @min(8, (rect.width - 4) / @as(f32, @floatFromInt(@max(1, name.len))));
             text.canvas(width * 8 / cell, height * 8 / cell);

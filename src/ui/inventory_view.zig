@@ -14,7 +14,7 @@ pub const Summary = struct {
     count: usize = 0,
     omitted: usize = 0,
 
-    fn add(self: *Summary, owner: i32, product: data.Product, ready: usize, building: usize) void {
+    fn add(self: *Summary, owner: i32, product: *const data.Product, ready: usize, building: usize) void {
         for (self.groups[0..self.count]) |*group| {
             if (group.owner == owner and group.product.key == product.key) {
                 group.ready += ready;
@@ -26,7 +26,7 @@ pub const Summary = struct {
             self.omitted += ready + building;
             return;
         }
-        self.groups[self.count] = .{ .owner = owner, .product = product, .ready = ready, .building = building };
+        self.groups[self.count] = .{ .owner = owner, .product = product.*, .ready = ready, .building = building };
         self.count += 1;
     }
 };
@@ -36,29 +36,29 @@ fn validOwner(owner: i32) bool {
 
 pub fn summarize(scene: *const data.Scene, structures: bool) Summary {
     var summary: Summary = .{};
-    for (scene.units) |unit| {
+    for (scene.units) |*unit| {
         if (!unit.visible or !validOwner(unit.owner) or unit.is_structure != structures or
             !std.math.isFinite(unit.build_progress) or unit.build_progress < 1) continue;
-        summary.add(unit.owner, .{ .key = unit.type_id, .kind = .unit, .name = unit.name, .is_structure = unit.is_structure }, 1, 0);
+        summary.add(unit.owner, &.{ .key = unit.type_id, .kind = .unit, .name = unit.name, .is_structure = unit.is_structure }, 1, 0);
     }
     if (!structures) {
         // Passenger records are sorted by tag during capture. Do not count a
         // passenger twice if SC2 also includes it in the top-level raw units.
         var previous: ?u64 = null;
-        for (scene.passengers) |passenger| {
+        for (scene.passengers) |*passenger| {
             if (previous == passenger.tag) continue;
             previous = passenger.tag;
             if (!passenger.visible or !validOwner(passenger.owner) or passenger.tag == 0) continue;
             if (scene.find(passenger.tag)) |unit| {
                 if (unit.visible and !unit.is_structure and std.math.isFinite(unit.build_progress) and unit.build_progress >= 1) continue;
             }
-            summary.add(passenger.owner, .{ .key = passenger.type_id, .kind = .unit, .name = passenger.name }, 1, 0);
+            summary.add(passenger.owner, &.{ .key = passenger.type_id, .kind = .unit, .name = passenger.name }, 1, 0);
         }
     }
     const pending = production.summarize(scene);
-    for (pending.groups[0..pending.count]) |group| {
+    for (pending.groups[0..pending.count]) |*group| {
         if (group.product.kind != .unit or group.product.is_structure != structures) continue;
-        summary.add(group.owner, group.product, 0, group.count);
+        summary.add(group.owner, &group.product, 0, group.count);
     }
     // The source summary does not identify which tab lost an overflow entry.
     summary.omitted += pending.omitted_items;
@@ -93,7 +93,7 @@ pub fn build(summary: *const Summary, players: *const data.Players, rows: usize,
     const limit = @min(rows, production.max_rows);
     if (limit == 0) return layout;
     var owner_players = players.*;
-    for (summary.groups[0..summary.count]) |group| {
+    for (summary.groups[0..summary.count]) |*group| {
         const id: u32 = @intCast(group.owner);
         if (owner_players.slotForId(id) == null) owner_players.add(id, "");
     }
@@ -111,11 +111,11 @@ pub fn build(summary: *const Summary, players: *const data.Players, rows: usize,
     const available = limit - reserve;
     if (available < owners * 2) {
         var omitted = summary.omitted;
-        for (summary.groups[0..summary.count]) |group| omitted += group.ready + group.building;
+        for (summary.groups[0..summary.count]) |*group| omitted += group.ready + group.building;
         overflow(&layout, omitted, columns);
         return layout;
     }
-    for (owner_players.items[0..owner_players.count]) |player| {
+    for (owner_players.items[0..owner_players.count]) |*player| {
         const owner: i32 = @intCast(player.id);
         var begin: usize = 0;
         while (begin < summary.count and summary.groups[begin].owner < owner) begin += 1;
@@ -129,7 +129,7 @@ pub fn build(summary: *const Summary, players: *const data.Players, rows: usize,
         add(&layout, .heading, name, columns);
         if (groups == 0) add(&layout, .empty, "None reported", columns);
         var omitted: usize = 0;
-        for (summary.groups[begin..end], 0..) |group, i| {
+        for (summary.groups[begin..end], 0..) |*group, i| {
             if (i >= shown) {
                 omitted += group.ready + group.building;
                 continue;
@@ -215,7 +215,7 @@ test "inventory shares limited rows, preserves count suffixes and shows empty pl
         for (0..4) |i| {
             var p: data.Product = .{ .key = i, .kind = .unit };
             @memcpy(p.name[0..25], "VeryLongUnitTypeNameHere!");
-            summary.add(owner, p, 3, 1);
+            summary.add(owner, &p, 3, 1);
         }
     }
     var players: data.Players = .{};

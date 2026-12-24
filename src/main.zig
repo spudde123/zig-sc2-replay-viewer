@@ -52,10 +52,10 @@ const App = struct {
         const update = self.worker.takeFrameAndChat(&self.chat);
         if (update.new_chat) self.chat_visible = true;
         if (update.frame) |next| {
-            if (self.current) |old| old.deinit(self.worker.allocator);
+            if (self.current) |*old| old.deinit(self.worker.allocator);
             self.current = next;
             if (self.selected_tag) |tag| {
-                const unit = next.scene.find(tag);
+                const unit = self.current.?.scene.find(tag);
                 if (unit == null or !unit.?.visible) self.selected_tag = null;
             }
         }
@@ -85,9 +85,9 @@ const App = struct {
         if (self.options.quit_after) |limit| {
             if (self.elapsed >= limit) sokol.app.requestQuit();
         }
-        self.renderer.draw(self.current, .{
+        self.renderer.draw(if (self.current) |*f| f else null, .{
             .duration_loops = duration,
-            .labels = labels,
+            .labels = &labels,
             .speed = speed,
             .state = if (ended) .ended else if (!ready) .loading else if (paused) .paused else .playing,
         }, .{
@@ -137,7 +137,7 @@ const App = struct {
         if (ev.*.type == .MOUSE_DOWN and ev.*.mouse_button == .LEFT) {
             if (self.renderer.blocksWorldClick(ev.*.mouse_x, ev.*.mouse_y)) return;
             if (!self.renderer.minimap_rect.contains(ev.*.mouse_x, ev.*.mouse_y)) {
-                if (self.current) |current| self.selected_tag = projection.pick(&current.scene, self.renderer.map_rect, @floatFromInt(current.map.width), @floatFromInt(current.map.height), ev.*.mouse_x, ev.*.mouse_y);
+                if (self.current) |*current| self.selected_tag = projection.pick(&current.scene, self.renderer.map_rect, @floatFromInt(current.map.width), @floatFromInt(current.map.height), ev.*.mouse_x, ev.*.mouse_y);
                 return;
             }
         }
@@ -263,7 +263,7 @@ fn run(init: std.process.Init) !void {
             return err;
         };
     }
-    if (options.probe) return probe(allocator, init.io, options);
+    if (options.probe) return probe(allocator, init.io, &options);
 
     const bindings = keybinds.load(allocator, init.io);
     var app: App = .{
@@ -273,7 +273,7 @@ fn run(init: std.process.Init) !void {
         .pan = .{ .bindings = bindings },
     };
     defer {
-        if (app.current) |f| f.deinit(allocator);
+        if (app.current) |*f| f.deinit(allocator);
         app.worker.deinit();
     }
     var group: std.Io.Group = .init;
@@ -294,7 +294,7 @@ fn run(init: std.process.Init) !void {
         .logger = .{ .func = sokol.log.func },
     });
     if (app.options.capture) |path| {
-        if (app.current) |f| try f.map.writePpm(allocator, init.io, path) else return error.NoFrameReceived;
+        if (app.current) |*f| try f.map.writePpm(allocator, init.io, path) else return error.NoFrameReceived;
     }
     if (app.failed) return error.ReplayFailed;
 }
@@ -302,7 +302,7 @@ fn run(init: std.process.Init) !void {
 const ProbeTask = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
-    options: cli.Options,
+    options: *const cli.Options,
     result: ?anyerror = null,
     done: std.atomic.Value(bool) = .init(false),
 
@@ -317,7 +317,7 @@ const ProbeTask = struct {
     }
 };
 
-fn probe(allocator: std.mem.Allocator, io: std.Io, options: cli.Options) !void {
+fn probe(allocator: std.mem.Allocator, io: std.Io, options: *const cli.Options) !void {
     var task: ProbeTask = .{ .allocator = allocator, .io = io, .options = options };
     var group: std.Io.Group = .init;
     try group.concurrent(io, ProbeTask.run, .{&task});
@@ -329,15 +329,15 @@ fn probe(allocator: std.mem.Allocator, io: std.Io, options: cli.Options) !void {
     if (task.result) |err| return err;
 }
 
-fn renderProbe(allocator: std.mem.Allocator, io: std.Io, options: cli.Options) !void {
+fn renderProbe(allocator: std.mem.Allocator, io: std.Io, options: *const cli.Options) !void {
     var permanent = std.heap.ArenaAllocator.init(allocator);
     defer permanent.deinit();
     var responses = std.heap.ArenaAllocator.init(allocator);
     defer responses.deinit();
-    var session = try ReplaySession.open(permanent.allocator(), io, options.session, responses.allocator());
+    var session = try ReplaySession.open(permanent.allocator(), io, &options.session, responses.allocator());
     defer session.close();
     const first = try session.observe();
-    const camera = replay.initialCamera(first, session.map_width, session.map_height);
+    const camera = replay.initialCamera(&first, session.map_width, session.map_height);
     try session.client.setObserverCamera(camera.x, camera.y, options.camera_distance);
     _ = responses.reset(.retain_capacity);
     var loops = options.probe_loops;
@@ -348,7 +348,7 @@ fn renderProbe(allocator: std.mem.Allocator, io: std.Io, options: cli.Options) !
         _ = responses.reset(.retain_capacity);
     }
     const obs = try session.observe();
-    const frame = try images.Frame.fromObservation(allocator, obs, session.client.status);
+    const frame = try images.Frame.fromObservation(allocator, &obs, session.client.status);
     defer frame.deinit(allocator);
     std.log.info("Rendered {d}x{d}, loop {d}, RGBA hash {x}, minimap {s}, ended={}", .{
         frame.map.width,                           frame.map.height,                                   frame.game_loop,
